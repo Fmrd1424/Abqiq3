@@ -1,0 +1,706 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>مرصد بقيق للتشوهات البصرية</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:Tahoma,Arial,sans-serif;background:#f4f7fb;color:#17324d}
+.header{background:#fff;padding:18px 5%;border-bottom:2px solid #dce6f2;display:flex;justify-content:flex-start}
+.headerText{border-right:4px solid #0757c9;padding-right:15px;text-align:right}
+.headerText h1{margin:0;color:#0757c9;font-size:25px}.headerText p{margin:7px 0 0;color:#0757c9;font-weight:bold;font-size:17px}
+.container{max-width:1080px;margin:22px auto;padding:0 14px}.card{background:#fff;border:1px solid #dce6f2;border-radius:18px;padding:21px;margin-bottom:18px;box-shadow:0 4px 18px rgba(20,60,100,.07)}
+.title{color:#0757c9;font-size:20px;font-weight:bold;border-right:5px solid #0757c9;padding-right:10px;margin-bottom:18px}
+.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:14px}.full{grid-column:1/-1}
+label{display:block;font-weight:bold;margin-bottom:7px}
+input,select,textarea{width:100%;padding:12px;border:1px solid #cbd8e8;border-radius:10px;font:inherit;background:#fff;outline:none}
+input:focus,select:focus,textarea:focus{border-color:#0757c9;box-shadow:0 0 0 3px #0757c91a}
+textarea{min-height:90px;resize:vertical}
+.photoGrid{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+.photoBox{width:100%;aspect-ratio:1136/872;border:2px dashed #a9c8f5;border-radius:15px;background:#fbfdff;display:flex;align-items:center;justify-content:center;overflow:hidden;position:relative;cursor:default;text-align:center}
+.photoBox input{display:none}.photoBox img{display:none;width:100%;height:100%;object-fit:contain;background:#fff}
+.photoBox input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;z-index:5;display:block}
+.photoBox .photoText{position:relative;z-index:3;pointer-events:none}
+.photoText{color:#0757c9;font-weight:bold}.plus{font-size:50px;display:block}
+.meta{margin-top:12px;background:#f5f9fe;border:1px solid #dbe7f3;border-radius:12px;padding:12px;line-height:1.9;font-size:14px}
+#map{height:430px;border-radius:14px;overflow:hidden;border:1px solid #cbd8e8}
+.mapTools{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}.mapBtn{border:1px solid #cbd8e8;background:#fff;color:#0757c9;border-radius:9px;padding:9px 12px;font-weight:bold;cursor:pointer}.mapBtn.active{background:#0757c9;color:#fff}
+.coords{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+.save{width:100%;border:0;border-radius:11px;padding:15px;background:linear-gradient(90deg,#0757c9,#0b75e8);color:#fff;font-size:18px;font-weight:bold;cursor:pointer}.save:disabled{opacity:.65}
+.msg{display:none;margin-top:12px;padding:12px;border-radius:10px;font-weight:bold}.ok{display:block;background:#e9f8ef;color:#16723b}.err{display:block;background:#fff0f0;color:#b42318}.info{display:block;background:#eef6ff;color:#0757c9}
+.report{border:1px solid #dce6f2;border-radius:13px;padding:13px;margin-top:10px}.reportTop{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}.badge{padding:5px 10px;border-radius:20px;background:#eaf2ff;color:#0757c9;font-weight:bold;font-size:13px}.thumb{width:100px;height:75px;object-fit:cover;border-radius:7px;margin:8px 4px}
+.footer{background:#0757c9;color:#fff;text-align:center;padding:18px;border-radius:32px 32px 0 0;margin-top:28px}
+@media(max-width:700px){
+      .grid,.coords{grid-template-columns:1fr}
+      .photoGrid{grid-template-columns:1fr 1fr;gap:8px}
+      .photoGrid label{font-size:13px}
+      .photoBox{aspect-ratio:4/3}
+      .plus{font-size:34px}
+      .photoText{font-size:12px}
+      .photoBox::after{font-size:11px;left:5px;right:5px;bottom:5px;height:38px;line-height:38px}
+      .photoBox input[type=file]{left:5px;right:5px;bottom:5px;width:calc(100% - 10px);height:38px}
+      .meta{font-size:11px;padding:8px}
+      .full{grid-column:auto}
+    }
+
+.uploadHint{margin-top:8px;font-size:13px;color:#667085}
+.photoBox input[type=file]{
+  position:absolute!important;
+  left:10px!important;
+  right:10px!important;
+  bottom:10px!important;
+  width:calc(100% - 20px)!important;
+  height:46px!important;
+  opacity:0!important;
+  display:block!important;
+  z-index:10!important;
+  cursor:pointer!important;
+}
+.photoBox::after{
+  content:"اختيار صورة من الجهاز";
+  position:absolute;
+  left:10px;
+  right:10px;
+  bottom:10px;
+  height:46px;
+  line-height:46px;
+  border-radius:10px;
+  background:#0757c9;
+  color:#fff;
+  font-weight:bold;
+  z-index:5;
+  pointer-events:none;
+}
+.photoBox.has-image::after{display:none}
+.photoBox.has-image .photoText{display:none!important}
+.photoBox{isolation:isolate!important}
+.photoBox .photoText{z-index:5!important;pointer-events:none!important}
+
+.photoGrid .meta{display:none!important}
+</style>
+</head>
+<body>
+<header class="header"><div class="headerText"><h1>بلدية محافظة بقيق</h1><p>إدارة الشؤون الفنية</p></div></header>
+
+<main class="container">
+
+<section class="card">
+<div class="title">بيانات البلاغ</div>
+<div class="grid">
+<div><label>رقم البلاغ</label><input id="reportNumber" placeholder="اكتب رقم البلاغ" required></div>
+<div><label>تاريخ البلاغ</label><input id="reportDate" type="date" required></div>
+<div class="full"><label>نوع التشوه البصري</label>
+<select id="distortion" required>
+<option value="">اختر نوع التشوه</option>
+<option>تشوه المباني</option><option>دهانات وتشطيبات المباني</option><option>كتابات أو ملصقات على المباني</option>
+<option>لوحات أو إعلانات مخالفة</option><option>مكيفات أو تمديدات ظاهرة</option><option>أسلاك وتمديدات عشوائية</option>
+<option>تشوه الأبواب أو النوافذ</option><option>تشوه الأسوار</option><option>مظلات أو إضافات غير منظمة</option>
+<option>خزانات أو تجهيزات ظاهرة</option><option>تشققات أو تلف في الواجهة</option><option>تشوهات أخرى</option>
+</select></div>
+</div>
+</section>
+
+<section class="card">
+<div class="title">معلومات الموقع</div>
+<div class="grid">
+<div><label>الحي</label><input id="district" placeholder="يُعبأ تلقائيًا من الموقع ويمكن تعديله"></div>
+<div><label>اسم الشارع</label><input id="street" placeholder="يُعبأ تلقائيًا من الموقع ويمكن تعديله"></div>
+<div><label>رقم القطعة</label><input id="parcel" placeholder="إدخال يدوي"></div>
+<div><label>رقم البلك</label><input id="block" placeholder="إدخال يدوي"></div>
+</div>
+</section>
+
+<section class="card">
+<div class="title">المخالفة وحالة البلاغ</div>
+<div class="grid">
+<div><label>هل تم مخالفته؟</label><select id="violated" required><option value="">اختر</option><option>نعم</option><option>لا</option></select></div>
+<div><label>نوع المخالفة</label><select id="violationType"><option value="">اختر نوع المخالفة</option><option>تشوه واجهة مبنى</option><option>دهانات وتشطيبات</option><option>لوحات أو إعلانات</option><option>تعدي على الرصيف</option><option>مخالفة أخرى</option></select></div>
+<div><label>حالة البلاغ</label><select id="status"><option>جديد</option><option>قيد المراجعة</option><option>مغلق</option></select></div>
+</div>
+</section>
+
+<section class="card">
+  <div class="title">صور البلاغ</div>
+  <div class="photoGrid">
+
+    <div>
+      <label>صورة قبل المعالجة</label>
+      <div class="photoBox" id="beforeBox">
+        <div class="photoText" id="beforeText">
+          <span class="plus">＋</span>
+          اختر صورة قبل المعالجة
+        </div>
+        <input id="beforeFile" type="file" accept="image/*">
+        <img id="beforePreview" alt="صورة قبل المعالجة">
+      </div>
+    </div>
+
+    <div>
+      <label>صورة بعد المعالجة</label>
+      <div class="photoBox" id="afterBox">
+        <div class="photoText" id="afterText">
+          <span class="plus">＋</span>
+          اختر صورة بعد المعالجة
+        </div>
+        <input id="afterFile" type="file" accept="image/*">
+        <img id="afterPreview" alt="صورة بعد المعالجة">
+      </div>
+    </div>
+
+  </div>
+</section>
+
+<section class="card">
+<div class="title">الموقع والخريطة</div>
+<button type="button" class="save" id="gpsBtn">📍 تحديد موقعي تلقائيًا</button>
+
+<div id="map"></div>
+<div class="coords"><div><label>خط العرض</label><input id="lat" readonly></div><div><label>خط الطول</label><input id="lng" readonly></div></div>
+<div class="msg" id="locationMsg"></div>
+</section>
+
+<section class="card"><div class="title">ملاحظات</div><textarea id="notes" placeholder="اكتب أي ملاحظات إضافية"></textarea></section>
+
+<section class="card"><button class="save" id="saveBtn">💾 حفظ البلاغ</button><div class="msg" id="saveMsg"></div></section>
+
+<section class="card"><div class="title">البلاغات المحفوظة</div><div id="reports">جاري تحميل البلاغات...</div></section>
+
+</main>
+<footer class="footer">جميع الحقوق محفوظة © بلدية محافظة بقيق - إدارة الشؤون الفنية</footer>
+
+<script>
+const SUPABASE_URL="https://vvxxgogzjdpnskbgtmkm.supabase.co";
+const SUPABASE_KEY="sb_publishable_T3QFh0Q93QI17NaTB6bRgQ_4N8Eno4O";
+const db=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
+
+const map=L.map("map").setView([25.935,49.668],15);
+const satelliteLayer=L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",{maxZoom:22,attribution:"Tiles © Esri"}).addTo(map);
+
+let marker=null,circle=null;
+
+function show(el,text,type){el.textContent=text;el.className="msg "+type}
+function esc(v){return String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
+
+function setLocation(lat,lng,accuracy=null){
+document.getElementById("lat").value=String(lat);
+document.getElementById("lng").value=String(lng);
+if(marker)map.removeLayer(marker); if(circle)map.removeLayer(circle);
+marker=L.marker([lat,lng]).addTo(map).bindPopup("📍 موقع البلاغ").openPopup();
+if(accuracy)circle=L.circle([lat,lng],{radius:accuracy,color:"#0757c9",fillOpacity:.08}).addTo(map);
+map.setView([lat,lng],21,{animate:true});
+reverseGeocode(lat,lng);
+}
+
+async function locate(){
+if(!navigator.geolocation){show(document.getElementById("locationMsg"),"المتصفح لا يدعم تحديد الموقع.","err");return}
+show(document.getElementById("locationMsg"),"جاري تحديد موقعك...","info");
+navigator.geolocation.getCurrentPosition(
+p=>{setLocation(p.coords.latitude,p.coords.longitude,p.coords.accuracy);show(document.getElementById("locationMsg"),"تم تحديد الموقع بنجاح.","ok")},
+()=>show(document.getElementById("locationMsg"),"تعذر تحديد الموقع. اسمح للمتصفح باستخدام موقعك.","err"),
+{enableHighAccuracy:true,timeout:20000,maximumAge:0});
+}
+document.getElementById("gpsBtn").onclick=locate;
+
+document.getElementById("openSatelliteBtn").onclick=()=>{
+  const lat=document.getElementById("lat").value;
+  const lng=document.getElementById("lng").value;
+  if(!lat || !lng){
+    show(document.getElementById("locationMsg"),"اقرأ الإحداثية من الصورة أولاً.","err");
+    return;
+  }
+  const url="https://www.google.com/maps/@?api=1&map_action=map"
+    +"&center="+encodeURIComponent(lat+","+lng)
+    +"&zoom=21&basemap=satellite";
+  window.open(url,"_blank");
+};
+// لا نحدد GPS تلقائيًا عند فتح الصفحة؛ الإحداثية من الصورة هي الأساس.
+map.on("click",e=>setLocation(e.latlng.lat,e.latlng.lng));
+
+
+
+
+async function reverseGeocode(lat,lng){
+try{
+const u="https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat="+lat+"&lon="+lng+"&zoom=18&addressdetails=1&accept-language=ar";
+const r=await fetch(u);if(!r.ok)return;const d=await r.json(),a=d.address||{};
+const district=a.suburb||a.neighbourhood||a.quarter||a.village||"";
+const street=a.road||a.pedestrian||a.residential||"";
+if(district&&!document.getElementById("district").value)document.getElementById("district").value=district;
+if(street&&!document.getElementById("street").value)document.getElementById("street").value=street;
+}catch(e){console.log(e)}
+}
+
+function extractPrintedCoordinates(text){
+ // يقرأ الإحداثية المطبوعة أسفل الصورة، مثل:
+ // 25.931697648402665N 49.66189980086379E
+ const clean=(text||"")
+  .replace(/[Oo]/g,"0")
+  .replace(/[Il]/g,"1")
+  .replace(/[,،]/g," ")
+  .replace(/[^\d.NSEW+\-°\s]/gi," ")
+  .replace(/\s+/g," ")
+  .trim();
+
+ // الصيغة المعتادة: latitude N/S ثم longitude E/W
+ let m=clean.match(/([+-]?\d{1,3}(?:\.\d{4,})?)\s*[°]?\s*([NS])\s+([+-]?\d{1,3}(?:\.\d{4,})?)\s*[°]?\s*([EW])/i);
+ if(!m){
+  // احتياط إذا أضاف OCR مسافة بين الرقم والحرف
+  m=clean.match(/([+-]?\d{1,3}\.\d{4,})\s*([NS])[^\d]{1,40}([+-]?\d{1,3}\.\d{4,})\s*([EW])/i);
+ }
+ if(!m)return null;
+
+ let lat=parseFloat(m[1]),lng=parseFloat(m[3]);
+ if(m[2].toUpperCase()==="S")lat=-Math.abs(lat);
+ if(m[4].toUpperCase()==="W")lng=-Math.abs(lng);
+
+ if(lat>=-90&&lat<=90&&lng>=-180&&lng<=180)return {lat,lng};
+ return null;
+}
+
+let coordinateWorker=null;
+
+async function getCoordinateWorker(){
+  if(coordinateWorker)return coordinateWorker;
+
+  coordinateWorker=await Tesseract.createWorker("eng",1,{
+    // نموذج أدق من النموذج السريع لرفع دقة قراءة الأرقام.
+    langPath:"https://tessdata.projectnaptha.com/4.0.0_best",
+    logger:m=>{
+      if(m.status==="recognizing text" && m.progress>0){
+        const el=document.querySelector(".coordinateOcrStatus");
+        if(el)el.textContent="جاري قراءة الإحداثية: "+Math.round(m.progress*100)+"%";
+      }
+    }
+  });
+
+  await coordinateWorker.setParameters({
+    tessedit_char_whitelist:"0123456789.NSEW+-",
+    preserve_interword_spaces:"1",
+    user_defined_dpi:"300"
+  });
+
+  return coordinateWorker;
+}
+
+function makeCoordinateCrops(file){
+  return new Promise((resolve,reject)=>{
+    const img=new Image();
+    img.onload=()=>{
+      try{
+        const w=img.naturalWidth,h=img.naturalHeight;
+        const crops=[];
+
+        // نركز على آخر جزء من الصورة، حيث تظهر الإحداثية المطبوعة.
+        const regions=[
+          [0.70,0.30],
+          [0.76,0.24],
+          [0.82,0.18],
+          [0.86,0.14]
+        ];
+
+        for(const [startRatio,heightRatio] of regions){
+          const y=Math.floor(h*startRatio);
+          const hh=Math.max(80,Math.floor(h*heightRatio));
+          const scale=Math.min(5,Math.max(3,5000/w));
+
+          const canvas=document.createElement("canvas");
+          canvas.width=Math.floor(w*scale);
+          canvas.height=Math.floor(hh*scale);
+
+          const ctx=canvas.getContext("2d",{willReadFrequently:true});
+          ctx.imageSmoothingEnabled=true;
+          ctx.imageSmoothingQuality="high";
+          ctx.drawImage(img,0,y,w,hh,0,0,canvas.width,canvas.height);
+
+          // الأصل
+          crops.push(canvas);
+
+          // تباين قوي
+          const enhanced=document.createElement("canvas");
+          enhanced.width=canvas.width;
+          enhanced.height=canvas.height;
+          const e=enhanced.getContext("2d",{willReadFrequently:true});
+          e.drawImage(canvas,0,0);
+
+          const data=e.getImageData(0,0,enhanced.width,enhanced.height);
+          for(let i=0;i<data.data.length;i+=4){
+            const gray=.299*data.data[i]+.587*data.data[i+1]+.114*data.data[i+2];
+            const v=gray>175?255:0;
+            data.data[i]=data.data[i+1]=data.data[i+2]=v;
+          }
+          e.putImageData(data,0,0);
+          crops.push(enhanced);
+        }
+
+        resolve(crops);
+      }catch(err){reject(err)}
+    };
+    img.onerror=reject;
+    img.src=URL.createObjectURL(file);
+  });
+}
+
+
+function normalizeCoordinateText(text){
+  return (text||"")
+    .toUpperCase()
+    .replace(/[OoQ]/g,"0")
+    .replace(/[Il|]/g,"1")
+    .replace(/[Ss]/g,"5")
+    .replace(/[Bb]/g,"8")
+    .replace(/[Gg]/g,"9")
+    .replace(/[,\u060C;]/g," ")
+    .replace(/[^0-9.NSEW+\-\s]/g," ")
+    .replace(/\s+/g," ")
+    .trim();
+}
+
+function extractPrintedCoordinates(text){
+  const clean=normalizeCoordinateText(text);
+
+  // الصيغة المطلوبة حرفيًا:
+  // 25.931697648402665N 49.66189980086379E
+  const re=/([+-]?\d{1,3}\.\d{8,})\s*([NS])\s*([+-]?\d{1,3}\.\d{8,})\s*([EW])/i;
+  const m=clean.match(re);
+
+  if(m){
+    let lat=parseFloat(m[1]);
+    let lng=parseFloat(m[3]);
+    if(m[2].toUpperCase()==="S") lat=-Math.abs(lat);
+    if(m[4].toUpperCase()==="W") lng=-Math.abs(lng);
+
+    if(lat>=-90 && lat<=90 && lng>=-180 && lng<=180){
+      return {lat,lng};
+    }
+  }
+
+  // احتياط إذا فصل OCR الحروف أو أخطأ فيها:
+  const nums=(clean.match(/[+-]?\d{1,3}\.\d{8,}/g)||[])
+    .map(Number)
+    .filter(Number.isFinite);
+
+  for(let i=0;i<nums.length;i++){
+    for(let j=i+1;j<nums.length;j++){
+      if(nums[i]>=16 && nums[i]<=33 && nums[j]>=34 && nums[j]<=56){
+        return {lat:nums[i],lng:nums[j]};
+      }
+    }
+  }
+
+  return null;
+}
+
+async function readPrintedGps(file,meta){
+  meta.classList.add("coordinateOcrStatus");
+  meta.innerHTML="🔎 قراءة الإحداثية…";
+
+  try{
+    const worker=await getCoordinateWorker();
+
+    const img=new Image();
+    const objectUrl=URL.createObjectURL(file);
+
+    await new Promise((resolve,reject)=>{
+      img.onload=resolve;
+      img.onerror=reject;
+      img.src=objectUrl;
+    });
+
+    // نقرأ الجزء السفلي فقط، حيث توجد الإحداثية.
+    const w=img.naturalWidth;
+    const h=img.naturalHeight;
+
+    const regions=[
+      [0.70,0.30],
+      [0.78,0.22],
+      [0.84,0.16]
+    ];
+
+    for(const [ratio, heightRatio] of regions){
+      const y=Math.floor(h*ratio);
+      const hh=Math.max(120,Math.floor(h*heightRatio));
+
+      const canvas=document.createElement("canvas");
+      const scale=Math.min(4,Math.max(2,3500/w));
+
+      canvas.width=Math.floor(w*scale);
+      canvas.height=Math.floor(hh*scale);
+
+      const ctx=canvas.getContext("2d");
+      ctx.imageSmoothingEnabled=true;
+      ctx.imageSmoothingQuality="high";
+      ctx.drawImage(img,0,y,w,hh,0,0,canvas.width,canvas.height);
+
+      // قراءة النسخة الأصلية
+      let result=await worker.recognize(canvas);
+      let coords=extractPrintedCoordinates(result.data.text);
+      if(coords){
+        URL.revokeObjectURL(objectUrl);
+        return coords;
+      }
+
+      // نسخة أبيض وأسود لرفع دقة الأرقام.
+      const data=ctx.getImageData(0,0,canvas.width,canvas.height);
+      for(let i=0;i<data.data.length;i+=4){
+        const gray=.299*data.data[i]+.587*data.data[i+1]+.114*data.data[i+2];
+        const v=gray>160?255:0;
+        data.data[i]=data.data[i+1]=data.data[i+2]=v;
+      }
+      ctx.putImageData(data,0,0);
+
+      result=await worker.recognize(canvas);
+      coords=extractPrintedCoordinates(result.data.text);
+      if(coords){
+        URL.revokeObjectURL(objectUrl);
+        return coords;
+      }
+    }
+
+    URL.revokeObjectURL(objectUrl);
+    return null;
+
+  }catch(error){
+    console.error("OCR:",error);
+    return null;
+  }
+}
+
+async function readPrintedGps(file,meta){
+  try{
+    meta.classList.add("coordinateOcrStatus");
+    meta.innerHTML="🔎 جاري قراءة الإحداثية المكتوبة أسفل الصورة…";
+
+    const worker=await getCoordinateWorker();
+    const crops=await makeCoordinateCrops(file);
+
+    for(const crop of crops){
+      const result=await worker.recognize(crop);
+      const coords=extractPrintedCoordinates(result.data.text);
+
+      if(coords){
+        return coords;
+      }
+    }
+
+    // محاولة أخيرة على الصورة كاملة إذا لم تنجح قصاصات الأسفل.
+    const fullCanvas=await new Promise((resolve,reject)=>{
+      const img=new Image();
+      img.onload=()=>{
+        const scale=Math.min(3,Math.max(1.5,3000/img.naturalWidth));
+        const c=document.createElement("canvas");
+        c.width=Math.floor(img.naturalWidth*scale);
+        c.height=Math.floor(img.naturalHeight*scale);
+        const ctx=c.getContext("2d");
+        ctx.imageSmoothingEnabled=true;
+        ctx.imageSmoothingQuality="high";
+        ctx.drawImage(img,0,0,c.width,c.height);
+        resolve(c);
+      };
+      img.onerror=reject;
+      img.src=URL.createObjectURL(file);
+    });
+
+    const result=await worker.recognize(fullCanvas);
+    return extractPrintedCoordinates(result.data.text);
+
+  }catch(e){
+    console.error("Coordinate OCR error:",e);
+    return null;
+  }
+}
+
+async function readPrintedGps(file,meta){
+  try{
+    meta.classList.add("coordinateOcrStatus");
+    meta.innerHTML="🔎 جاري قراءة الإحداثية فقط...";
+
+    const worker=await getCoordinateWorker();
+    const crops=await makeCoordinateCrops(file);
+
+    for(const crop of crops){
+      const result=await worker.recognize(crop);
+      const coords=extractPrintedCoordinates(result.data.text);
+
+      if(coords){
+        return coords;
+      }
+    }
+
+    return null;
+  }catch(e){
+    console.error("Coordinate OCR error:",e);
+    return null;
+  }
+}
+
+async function readImage(file,metaId,previewId,textId){
+  if(!file || !file.type || !file.type.startsWith("image/")){
+    document.getElementById(metaId).innerHTML="⚠️ اختر ملف صورة JPG أو PNG.";
+    return;
+  }
+
+  const img=document.getElementById(previewId);
+  const text=document.getElementById(textId);
+  const meta=document.getElementById(metaId);
+
+  img.src=URL.createObjectURL(file);
+  img.onload=()=>URL.revokeObjectURL(img.src);
+  img.style.display="block";
+  text.style.display="none";
+  meta.innerHTML="🔎 جاري قراءة الإحداثية فقط...";
+
+  try{
+    // لا يتم قراءة EXIF ولا التاريخ ولا أي بيانات زمنية.
+    let coords=null;
+      try{ coords=await readPrintedGps(file,meta); }
+      catch(err){ console.error(err); }
+      
+
+    if(coords){
+      meta.innerHTML=
+        "📍 تم تحديد الإحداثية بدقة: "+
+        coords.lat+"N "+coords.lng+"E";
+
+      setLocation(coords.lat,coords.lng);
+    }else{
+      meta.innerHTML=
+        "⚠️ لم يتم التعرف على الإحداثية. حاول رفع الصورة الأصلية بجودة أعلى.";
+    }
+  }catch(e){
+    console.error(e);
+    meta.innerHTML="⚠️ تعذر قراءة الإحداثية.";
+  }
+}
+
+function bindPhotoInput(inputId, metaId, previewId, textId, readGps){
+  const input=document.getElementById(inputId);
+  if(!input)return;
+  input.addEventListener("change",async function(e){
+    const file=e.target.files && e.target.files[0];
+    if(!file)return;
+    const meta=document.getElementById(metaId);
+    const img=document.getElementById(previewId);
+    const text=document.getElementById(textId);
+
+    meta.innerHTML="📷 تم إرفاق الصورة.";
+    text.style.display="none";
+
+    const url=URL.createObjectURL(file);
+    img.onload=()=>URL.revokeObjectURL(url);
+    img.src=url;
+    img.style.display="block";
+    const box=input.closest(".photoBox");
+    if(box) box.classList.add("has-image");
+
+    if(readGps){
+      meta.innerHTML="🔎 جاري قراءة الإحداثية المكتوبة أسفل الصورة…";
+      let coords=null;
+      try{ coords=await readPrintedGps(file,meta); }
+      catch(err){ console.error(err); }
+      
+      if(coords){
+        meta.innerHTML="📍 تم تحديد الإحداثية: "+coords.lat+"N "+coords.lng+"E";
+        setLocation(coords.lat,coords.lng);
+      }else{
+        meta.innerHTML="⚠️ لم أجد الإحداثية. تأكدي أن الكتابة أسفل الصورة واضحة.";
+      }
+    }
+  });
+}
+
+
+
+bindPhotoInput("beforeFile","beforeMeta","beforePreview","beforeText",true);
+bindPhotoInput("afterFile","afterMeta","afterPreview","afterText",false);
+
+async function uploadImage(file,folder,id){
+if(!file)return null;
+const ext=(file.name.split(".").pop()||"jpg").toLowerCase();
+const path=folder+"/"+id+"-"+Date.now()+"."+ext;
+const {error}=await db.storage.from("report-images").upload(path,file,{upsert:false,contentType:file.type});
+if(error)throw error;
+return db.storage.from("report-images").getPublicUrl(path).data.publicUrl;
+}
+
+document.getElementById("saveBtn").onclick=async()=>{
+const btn=document.getElementById("saveBtn");btn.disabled=true;btn.textContent="جاري الحفظ...";
+try{
+const reportNumber=document.getElementById("reportNumber").value.trim();
+const reportDate=document.getElementById("reportDate").value;
+if(!reportNumber)throw new Error("اكتب رقم البلاغ.");
+if(!reportDate)throw new Error("اختر تاريخ البلاغ.");
+if(!document.getElementById("distortion").value)throw new Error("اختر نوع التشوه.");
+if(!document.getElementById("violated").value)throw new Error("اختر هل تم مخالفته.");
+const before=document.getElementById("beforeFile").files[0];if(!before)throw new Error("أرفق صورة قبل المعالجة.");
+if(!document.getElementById("lat").value)await locate();
+if(!document.getElementById("lat").value)throw new Error("حدد الموقع قبل الحفظ.");
+
+const id=crypto.randomUUID();
+const beforeUrl=await uploadImage(before,"before",id);
+const after=document.getElementById("afterFile").files[0];
+const afterUrl=after?await uploadImage(after,"after",id):null;
+
+const row={
+id:id,
+report_number:reportNumber,
+report_date:reportDate,
+distortion_type:document.getElementById("distortion").value,
+district:document.getElementById("district").value.trim(),
+street:document.getElementById("street").value.trim(),
+parcel_number:document.getElementById("parcel").value.trim(),
+block_number:document.getElementById("block").value.trim(),
+violated:document.getElementById("violated").value,
+violation_type:document.getElementById("violationType").value,
+status:document.getElementById("status").value,
+latitude:Number(document.getElementById("lat").value),
+longitude:Number(document.getElementById("lng").value),
+before_image:beforeUrl,
+after_image:afterUrl,
+notes:document.getElementById("notes").value.trim()
+};
+const {error}=await db.from("visual_reports").insert(row);if(error)throw error;
+
+show(document.getElementById("saveMsg"),"تم حفظ البلاغ والصور والإحداثيات في قاعدة البيانات.","ok");
+document.getElementById("reportNumber").value="";document.getElementById("reportDate").value="";
+document.getElementById("distortion").value="";document.getElementById("district").value="";document.getElementById("street").value="";
+document.getElementById("parcel").value="";document.getElementById("block").value="";document.getElementById("violated").value="";
+document.getElementById("violationType").value="";document.getElementById("status").value="جديد";document.getElementById("notes").value="";
+document.getElementById("beforeFile").value="";document.getElementById("afterFile").value="";
+document.getElementById("beforePreview").style.display="none";document.getElementById("afterPreview").style.display="none";
+document.getElementById("beforeBox").classList.remove("has-image");
+document.getElementById("afterBox").classList.remove("has-image");
+document.getElementById("beforeText").style.display="block";document.getElementById("afterText").style.display="block";
+document.getElementById("lat").value="";document.getElementById("lng").value="";
+if(marker){map.removeLayer(marker);marker=null}if(circle){map.removeLayer(circle);circle=null}
+await loadReports();
+}catch(e){console.error(e);show(document.getElementById("saveMsg"),"تعذر حفظ البلاغ: "+e.message,"err")}
+finally{btn.disabled=false;btn.textContent="💾 حفظ البلاغ"}
+};
+
+async function loadReports(){
+const box=document.getElementById("reports");
+const {data,error}=await db.from("visual_reports").select("*").order("created_at",{ascending:false});
+if(error){box.innerHTML="تعذر تحميل البلاغات: "+esc(error.message);return}
+if(!data||!data.length){box.innerHTML="لا توجد بلاغات محفوظة حتى الآن.";return}
+box.innerHTML=data.map(r=>`
+<div class="report">
+<div class="reportTop"><strong>${esc(r.report_number||"")}</strong><span class="badge">${esc(r.status||"جديد")}</span></div>
+<div>📅 ${esc(r.report_date||"")}</div>
+<div>🏘️ ${esc(r.district||"")}</div>
+<div>🛣️ ${esc(r.street||"")}</div>
+<div>🏠 القطعة: ${esc(r.parcel_number||"")}</div>
+<div>🧱 البلك: ${esc(r.block_number||"")}</div>
+<div>🔎 ${esc(r.distortion_type||"")}</div>
+<div>📍 ${r.latitude!=null?r.latitude+" , "+r.longitude:""}</div>
+<div>${r.before_image?'<img class="thumb" src="'+r.before_image+'">':""}${r.after_image?'<img class="thumb" src="'+r.after_image+'">':""}</div>
+</div>`).join("");
+}
+loadReports();
+</script>
+</body>
+</html>
